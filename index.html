@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#101525">
+  <title>SKYBOUND DUEL — 横スクロール対戦</title>
+  <style>
+    :root{color-scheme:dark;--ink:#f4f3ed;--muted:#aab3c5;--gold:#ffcf70;--panel:#171d2ddd;--line:#ffffff22}
+    *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101525;color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none}button{font:inherit;color:inherit;cursor:pointer}
+    #app{position:relative;width:100%;height:100%;overflow:hidden;background:radial-gradient(ellipse at 50% 20%,#344568 0,#1b2640 43%,#111729 100%)}
+    canvas{display:block;width:100%;height:100%;}
+    .hud{position:absolute;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(10px,2.4vw,26px)}
+    .top{display:grid;grid-template-columns:minmax(100px,1fr) auto minmax(100px,1fr);align-items:start;gap:12px}.fighter{max-width:430px;width:100%;}.fighter.right{justify-self:end;text-align:right}.name-line{display:flex;justify-content:space-between;align-items:center;font-size:clamp(12px,2vw,17px);font-weight:800;text-shadow:0 2px 6px #000}.right .name-line{flex-direction:row-reverse}.health{height:14px;background:#0a0d16bb;border:1px solid #ffffff50;border-radius:20px;overflow:hidden;margin-top:5px;transform:skewX(-10deg)}.health>i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ff5470,#ff9678);transition:width .2s}.right .health>i{margin-left:auto;background:linear-gradient(90deg,#65d8ff,#6f9aff)}.meta{font-size:11px;color:#d4d9e3;margin-top:3px;text-shadow:0 2px 4px #000}.timer{font-size:clamp(22px,4vw,34px);font-weight:900;color:var(--gold);text-shadow:0 3px 10px #000;text-align:center;line-height:1}.timer small{display:block;font-size:9px;letter-spacing:2px;color:#d8dced}.hint{align-self:center;margin-bottom:clamp(80px,15vh,130px);background:#101525aa;border:1px solid var(--line);border-radius:24px;padding:8px 14px;color:#f0f3fa;font-size:12px;text-align:center;backdrop-filter:blur(8px)}
+    .overlay{position:absolute;inset:0;display:grid;place-items:center;padding:16px;background:#080c16a8;backdrop-filter:blur(5px);z-index:5;overflow:auto}.card{width:min(560px,100%);padding:clamp(20px,5vw,36px);border:1px solid #ffffff26;border-radius:24px;background:linear-gradient(145deg,#222d46f5,#131a2bf5);box-shadow:0 24px 80px #0009;text-align:center}.eyebrow{font-size:11px;letter-spacing:4px;color:var(--gold);font-weight:900}.card h1{font-size:clamp(30px,8vw,52px);line-height:1;margin:10px 0 8px;letter-spacing:1px}.card p{color:#c1cada;line-height:1.75;margin:10px auto 20px;max-width:440px;font-size:14px}.class-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}.class-choice{padding:14px 8px;border:1px solid #ffffff20;border-radius:14px;background:#ffffff08;transition:.18s}.class-choice:active{transform:scale(.97)}.class-choice.selected{border-color:var(--gold);background:#ffcf7020;box-shadow:0 0 0 1px var(--gold) inset}.class-choice b{display:block;font-size:15px;margin-bottom:4px}.class-choice span{font-size:11px;color:#bec8d9}.primary{border:0;border-radius:12px;padding:13px 28px;background:linear-gradient(100deg,#ffcf70,#ff9e61);color:#231a15;font-weight:900;font-size:16px;box-shadow:0 7px 22px #ffae5233}.secondary{border:1px solid #ffffff32;background:#ffffff0b;border-radius:10px;padding:9px 16px;font-weight:700}.controls-note{margin-top:16px;padding-top:13px;border-top:1px solid #ffffff18;color:#b9c3d5;font-size:12px;line-height:1.8}.hidden{display:none!important}.result-title{font-size:clamp(32px,8vw,48px)!important;margin:8px 0!important}.result-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:20px}
+    .mobile-controls{position:absolute;inset:auto 0 12px;display:none;align-items:flex-end;justify-content:space-between;padding:0 5vw;pointer-events:none;z-index:3}.pad,.actions{display:flex;gap:9px;align-items:flex-end;pointer-events:auto}.ctrl{width:clamp(52px,13vw,72px);height:clamp(52px,13vw,72px);border-radius:50%;border:1px solid #ffffff66;background:#17223cbb;box-shadow:0 4px 16px #0005;display:grid;place-items:center;font-size:24px;font-weight:900;touch-action:none;user-select:none;-webkit-user-select:none;backdrop-filter:blur(4px)}.ctrl.attack{background:#9e3a58cc;font-size:13px}.ctrl.skill{background:#4367bacc;font-size:12px}.ctrl.jump{background:#c78d36cc;font-size:13px}.ctrl.pressed{filter:brightness(1.5);transform:scale(.94)}.footer{position:absolute;bottom:9px;left:50%;transform:translateX(-50%);font-size:10px;color:#ffffff80;white-space:nowrap;pointer-events:none}
+    @media(max-width:680px),(pointer:coarse){.mobile-controls{display:flex}.hint{margin-bottom:clamp(100px,20vh,150px)}.fighter{max-width:38vw}.meta{font-size:9px}.health{height:11px}.footer{display:none}}
+    @media(max-height:500px){.mobile-controls{bottom:5px}.ctrl{width:48px;height:48px}.hint{margin-bottom:70px}.card{padding:16px}.class-grid{margin:10px 0}.card p{margin:6px auto 10px}}
+  </style>
+</head>
+<body>
+<div id="app">
+  <canvas id="game" aria-label="横スクロール対戦ゲーム"></canvas>
+  <div class="hud" id="hud">
+    <div class="top">
+      <div class="fighter"><div class="name-line"><span id="pName">PLAYER</span><span id="pHpText">100</span></div><div class="health"><i id="pHp"></i></div><div class="meta" id="pClass"></div></div>
+      <div class="timer"><span id="time">60</span><small>ROUND</small></div>
+      <div class="fighter right"><div class="name-line"><span id="eName">AI</span><span id="eHpText">100</span></div><div class="health"><i id="eHp"></i></div><div class="meta" id="eClass"></div></div>
+    </div>
+    <div class="hint" id="hint">相手を攻撃して、先にHPを0にしよう！</div>
+  </div>
+  <div class="mobile-controls" id="mobileControls" aria-label="タッチ操作">
+    <div class="pad"><button class="ctrl" data-input="left" aria-label="左">◀</button><button class="ctrl" data-input="right" aria-label="右">▶</button></div>
+    <div class="actions"><button class="ctrl jump" data-input="jump">ジャンプ</button><button class="ctrl skill" data-input="skill">スキル</button><button class="ctrl attack" data-input="attack">攻撃</button></div>
+  </div>
+  <div class="footer">A / D 移動　W ジャンプ　J 攻撃　K スキル</div>
+  <section class="overlay" id="startScreen">
+    <div class="card">
+      <div class="eyebrow">A SIDE-SCROLLING DUEL</div>
+      <h1>SKYBOUND<br>DUEL</h1>
+      <p>職業を選んでAIに挑戦！足場を飛び移り、攻撃とスキルを使い分けて勝利をつかもう。</p>
+      <div class="class-grid" id="classGrid">
+        <button class="class-choice selected" data-class="knight"><b>⚔ 騎士</b><span>近距離・高耐久</span></button>
+        <button class="class-choice" data-class="mage"><b>✦ 魔法使い</b><span>魔法弾・範囲攻撃</span></button>
+        <button class="class-choice" data-class="sniper"><b>➶ 狙撃手</b><span>遠距離・高速弾</span></button>
+      </div>
+      <button class="primary" id="startBtn">AIと対戦する</button>
+      <div class="controls-note"><b>操作方法</b><br>PC：A / D または ← / → で移動、W / ↑ / Space でジャンプ、J で攻撃、K でスキル<br>スマートフォン：画面下のバーチャルパッドで操作</div>
+    </div>
+  </section>
+  <section class="overlay hidden" id="resultScreen">
+    <div class="card"><div class="eyebrow">DUEL COMPLETE</div><h2 class="result-title" id="resultTitle">勝利！</h2><p id="resultText"></p><div class="result-actions"><button class="primary" id="rematchBtn">もう一度対戦</button><button class="secondary" id="menuBtn">職業を選び直す</button></div></div>
+  </section>
+</div>
+<script>
+(()=>{
+  const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d');
+  const W=2000, FLOOR=500, GRAVITY=1650;
+  const classes={knight:{name:'騎士',color:'#f06c78',hp:125,speed:265,damage:13,range:82,rate:.48,projectile:false,skill:'突進斬り'},mage:{name:'魔法使い',color:'#bb82ff',hp:95,speed:250,damage:12,range:390,rate:.72,projectile:true,skill:'魔法の爆発'},sniper:{name:'狙撃手',color:'#74d9f4',hp:100,speed:275,damage:16,range:540,rate:.86,projectile:true,skill:'貫通弾'}};
+  const platforms=[{x:340,y:385,w:240,h:16},{x:720,y:315,w:220,h:16},{x:1080,y:385,w:240,h:16},{x:1480,y:320,w:230,h:16}];
+  let dpr=1,cw=0,ch=0,player=null,enemy=null,projectiles=[],particles=[],keys={},touch={},selected='knight',running=false,ended=false,elapsed=0,last=0,cam=0,screenShake=0;
+  const ui={start:document.querySelector('#startScreen'),result:document.querySelector('#resultScreen'),hint:document.querySelector('#hint'),time:document.querySelector('#time')};
+  function resize(){dpr=Math.min(devicePixelRatio||1,2);cw=innerWidth;ch=innerHeight;canvas.width=Math.round(cw*dpr);canvas.height=Math.round(ch*dpr);canvas.style.width=cw+'px';canvas.style.height=ch+'px';ctx.setTransform(dpr,0,0,dpr,0,0)}
+  addEventListener('resize',resize);resize();
+  document.querySelectorAll('.class-choice').forEach(b=>b.addEventListener('click',()=>{selected=b.dataset.class;document.querySelectorAll('.class-choice').forEach(x=>x.classList.toggle('selected',x===b))}));
+  document.querySelector('#startBtn').addEventListener('click',()=>startGame());
+  document.querySelector('#rematchBtn').addEventListener('click',()=>startGame());
+  document.querySelector('#menuBtn').addEventListener('click',()=>{ui.result.classList.add('hidden');ui.start.classList.remove('hidden')});
+  function fighter(kind,x,face,ai=false){const c=classes[kind];return{kind,x,y:FLOOR-58,vx:0,vy:0,face,hp:c.hp,maxHp:c.hp,speed:c.speed,ground:true,attackCd:0,skillCd:0,invuln:0,ai,aiThink:0,aiMove:0,aiJump:0,anim:0}}
+  function startGame(){const others=Object.keys(classes).filter(k=>k!==selected);const aiKind=others[Math.floor(Math.random()*others.length)];player=fighter(selected,270,1);enemy=fighter(aiKind,1730,-1,true);projectiles=[];particles=[];elapsed=0;cam=0;ended=false;running=true;ui.start.classList.add('hidden');ui.result.classList.add('hidden');updateHud();last=performance.now();requestAnimationFrame(loop)}
+  function updateHud(){if(!player||!enemy)return;document.querySelector('#pName').textContent='PLAYER';document.querySelector('#eName').textContent='AI';document.querySelector('#pClass').textContent=classes[player.kind].name;document.querySelector('#eClass').textContent=classes[enemy.kind].name+'（AI）';document.querySelector('#pHp').style.width=Math.max(0,player.hp/player.maxHp*100)+'%';document.querySelector('#eHp').style.width=Math.max(0,enemy.hp/enemy.maxHp*100)+'%';document.querySelector('#pHpText').textContent=Math.ceil(player.hp);document.querySelector('#eHpText').textContent=Math.ceil(enemy.hp);ui.time.textContent=Math.max(0,Math.ceil(60-elapsed))}
+  function down(name){return !!(keys[name]||touch[name])}
+  addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['arrowleft','arrowright','arrowup',' ','arrowdown'].includes(k))e.preventDefault();keys[k]=true;if(k==='j')touch.attack=true;if(k==='k')touch.skill=true});
+  addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;if(e.key.toLowerCase()==='j')touch.attack=false;if(e.key.toLowerCase()==='k')touch.skill=false});
+  document.querySelectorAll('.ctrl').forEach(btn=>{const action=btn.dataset.input;const set=(v,e)=>{e.preventDefault();touch[action]=v;btn.classList.toggle('pressed',v)};btn.addEventListener('pointerdown',e=>{btn.setPointerCapture(e.pointerId);set(true,e)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>btn.addEventListener(ev,e=>set(false,e)))});
+  function jump(f){if(f.ground){f.vy=-630;f.ground=false;burst(f.x,f.y+f.h,8,'#d7e8ff')}}
+  function updateFighter(f,dt){f.attackCd=Math.max(0,f.attackCd-dt);f.skillCd=Math.max(0,f.skillCd-dt);f.invuln=Math.max(0,f.invuln-dt);f.anim+=dt*9;f.vy+=GRAVITY*dt;f.x+=f.vx*dt;f.y+=f.vy*dt;f.x=Math.max(35,Math.min(W-35,f.x));
+    let landed=false;const oldBottom=f.y+58; if(f.vy>=0&&oldBottom>=FLOOR&&oldBottom-f.vy*dt<=FLOOR){f.y=FLOOR-58;f.vy=0;f.ground=true;landed=true}
+    for(const p of platforms){const bottom=f.y+58;if(f.vy>=0&&bottom>=p.y&&bottom-f.vy*dt<=p.y&&f.x>p.x-24&&f.x<p.x+p.w+24){f.y=p.y-58;f.vy=0;f.ground=true;landed=true}}
+    if(!landed&&f.y+58<FLOOR)f.ground=false;if(f.y>ch+300){f.y=FLOOR-58;f.vy=0;f.hp-=8}
+  }
+  function human(dt){player.vx=0;if(down('a')||down('arrowleft')||down('left'))player.vx=-player.speed;if(down('d')||down('arrowright')||down('right'))player.vx=player.speed;if(player.vx)player.face=Math.sign(player.vx);if((down('w')||down('arrowup')||down(' ')||down('jump'))&&player.ground)jump(player);if(down('attack'))attack(player,enemy,false);if(down('skill'))skill(player,enemy)}
+  function ai(dt){enemy.aiThink-=dt;const dist=player.x-enemy.x,abs=Math.abs(dist),c=classes[enemy.kind];enemy.face=Math.sign(dist)||enemy.face;if(enemy.aiThink<=0){enemy.aiThink=.12+Math.random()*.16;enemy.aiMove=abs>c.range*.72?Math.sign(dist):abs<c.range*.4?-Math.sign(dist):0;if(Math.random()<.14&&enemy.ground&&Math.abs(player.y-enemy.y)>55)enemy.aiJump=.18}
+    enemy.vx=enemy.aiMove*enemy.speed*.78;if(enemy.aiJump>0){enemy.aiJump-=dt;if(enemy.ground)jump(enemy)}if(player.y<enemy.y-55&&enemy.ground&&Math.random()<dt*.75)jump(enemy);if(abs<c.range*1.12&&Math.abs(player.y-enemy.y)<150)attack(enemy,player,true);if(abs<390&&enemy.skillCd<=0&&Math.random()<dt*.7)skill(enemy,player)
+  }
+  function attack(a,b,isAi){const c=classes[a.kind];if(a.attackCd>0)return;a.attackCd=c.rate*(isAi?1.2:1);if(c.projectile){const speed=a.kind==='sniper'?850:520;projectiles.push({x:a.x+a.face*28,y:a.y+24,vx:a.face*speed,owner:a,damage:c.damage,r:a.kind==='sniper'?5:10,color:c.color,life:1.4,skill:false});burst(a.x+a.face*22,a.y+25,4,c.color)}else{const dist=Math.abs(a.x-b.x);if(dist<c.range&&Math.abs(a.y-b.y)<76&&a.face===Math.sign(b.x-a.x)){hit(b,c.damage,a.face);burst(b.x,b.y+30,9,'#ffe9a8')}}}
+  function skill(a,b){if(a.skillCd>0)return;const c=classes[a.kind];a.skillCd= a.kind==='knight'?4.5:6.5;if(a.kind==='knight'){a.x+=a.face*125;hit(b,22,a.face,92);burst(a.x,a.y+25,13,'#fff0ad')}else if(a.kind==='mage'){projectiles.push({x:a.x+a.face*25,y:a.y+20,vx:a.face*360,owner:a,damage:21,r:25,color:'#d49aff',life:1.1,skill:true});burst(a.x+a.face*25,a.y+20,10,'#edc9ff')}else{projectiles.push({x:a.x+a.face*28,y:a.y+25,vx:a.face*1050,owner:a,damage:27,r:7,color:'#9cf2ff',life:1.2,skill:true});burst(a.x+a.face*25,a.y+25,8,'#c7fbff')}}
+  function hit(target,damage,dir,knock=115){if(target.invuln>0)return;target.hp=Math.max(0,target.hp-damage);target.invuln=.22;target.x=Math.max(35,Math.min(W-35,target.x+dir*knock));target.vy=-150;screenShake=7;burst(target.x,target.y+26,10,'#ffb3a5')}
+  function burst(x,y,n,color){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,s=35+Math.random()*180;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.25+Math.random()*.4,max:.65,color,r:2+Math.random()*3})}}
+  function update(dt){elapsed+=dt;human(dt);ai(dt);updateFighter(player,dt);updateFighter(enemy,dt);for(let i=projectiles.length-1;i>=0;i--){const p=projectiles[i];p.x+=p.vx*dt;p.life-=dt;const target=p.owner===player?enemy:player;if(Math.abs(p.x-target.x)<p.r+22&&Math.abs(p.y-(target.y+28))<p.r+28){hit(target,p.damage,Math.sign(p.vx),p.skill?145:90);burst(p.x,p.y,8,p.color);projectiles.splice(i,1);continue}if(p.life<=0||p.x<0||p.x>W)projectiles.splice(i,1)}
+    for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=400*dt;p.life-=dt;if(p.life<=0)particles.splice(i,1)}
+    const targetCam=(player.x+enemy.x)/2-cw/2;cam+=(Math.max(0,Math.min(W-cw,targetCam))-cam)*Math.min(1,dt*3.5);screenShake=Math.max(0,screenShake-dt*28);updateHud();if(player.hp<=0||enemy.hp<=0||elapsed>=60)finish()}
+  function rounded(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+  function drawBackground(){const g=ctx.createLinearGradient(0,0,0,ch);g.addColorStop(0,'#1b2944');g.addColorStop(.62,'#344360');g.addColorStop(1,'#111827');ctx.fillStyle=g;ctx.fillRect(0,0,cw,ch);ctx.save();ctx.translate(-cam*.18,0);for(let i=0;i<16;i++){const x=i*190+40,y=70+(i*47)%140;ctx.fillStyle=i%3===0?'#ffe9a633':'#dce8ff20';ctx.beginPath();ctx.arc(x,y,1.3+(i%3),0,Math.PI*2);ctx.fill()}for(let layer=0;layer<2;layer++){ctx.fillStyle=layer?'#29354d':'#263149';ctx.beginPath();ctx.moveTo(-100,ch);for(let x=-100;x<W+400;x+=180){const y=ch*.64+Math.sin(x*.007+layer*2)*28+layer*25;ctx.lineTo(x,y);ctx.lineTo(x+95,y-95-layer*18);ctx.lineTo(x+180,y+8)}ctx.lineTo(W+400,ch);ctx.fill()}ctx.restore();}
+  function drawArena(){ctx.save();ctx.translate(-cam,0);const groundY=Math.min(FLOOR,ch*.78);ctx.fillStyle='#192235';ctx.fillRect(0,groundY,W,ch-groundY);ctx.fillStyle='#516a70';ctx.fillRect(0,groundY,W,5);ctx.fillStyle='#40535c';for(let x=0;x<W;x+=80){ctx.fillRect(x,groundY+20,44,3);ctx.fillRect(x+48,groundY+45,22,3)}for(const p of platforms){const py=groundY-(FLOOR-p.y);ctx.fillStyle='#78918c';rounded(p.x,py,p.w,14,5);ctx.fillStyle='#3c5658';ctx.fillRect(p.x+12,py+14,p.w-24,9);ctx.fillStyle='#a8c2aa';ctx.fillRect(p.x+20,py+2,p.w-40,3)}for(let x=120;x<W;x+=520){ctx.fillStyle='#71859a';ctx.fillRect(x,groundY-120,14,120);ctx.beginPath();ctx.moveTo(x-25,groundY-120);ctx.lineTo(x+7,groundY-174);ctx.lineTo(x+39,groundY-120);ctx.fill()}ctx.restore()}
+  function drawFighter(f){const c=classes[f.kind],x=f.x-cam,y=f.y;ctx.save();if(f.invuln>0&&Math.floor(performance.now()/55)%2===0)ctx.globalAlpha=.45;ctx.translate(x,y);ctx.scale(f.face,1);const bob=f.ground?Math.sin(f.anim)*2:0;
+    ctx.fillStyle='#080d18aa';ctx.beginPath();ctx.ellipse(0,59,25,7,0,0,Math.PI*2);ctx.fill();ctx.fillStyle=c.color;rounded(-15,18+bob,30,34,8);ctx.fillStyle='#f0d7b8';ctx.beginPath();ctx.arc(0,11+bob,12,0,Math.PI*2);ctx.fill();ctx.fillStyle='#27314a';rounded(-13,1+bob,26,8,4);ctx.fillStyle='#fff';ctx.fillRect(4,9+bob,4,3);ctx.fillStyle=c.color;rounded(-13,46+bob,11,14,4);rounded(2,46+bob,11,14,4);
+    if(f.kind==='knight'){ctx.strokeStyle='#e7eaf3';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(12,27+bob);ctx.lineTo(34,8+bob);ctx.stroke();ctx.fillStyle='#a8b7cc';rounded(-24,23+bob,10,23,4)}else if(f.kind==='mage'){ctx.fillStyle='#493c72';ctx.beginPath();ctx.moveTo(-16,5+bob);ctx.lineTo(0,-16+bob);ctx.lineTo(16,5+bob);ctx.fill();ctx.strokeStyle='#d9b2ff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(17,23+bob);ctx.lineTo(30,0+bob);ctx.stroke();ctx.fillStyle='#ffe9a4';ctx.beginPath();ctx.arc(30,0+bob,5,0,Math.PI*2);ctx.fill()}else{ctx.fillStyle='#283948';rounded(-15,0+bob,30,8,4);ctx.strokeStyle='#bbf3ff';ctx.lineWidth=3;ctx.beginPath();ctx.arc(12,25+bob,19,-1.2,1.2);ctx.stroke();ctx.strokeStyle='#efffff';ctx.beginPath();ctx.moveTo(12,6+bob);ctx.lineTo(12,44+bob);ctx.stroke()}
+    ctx.restore()}
+  function render(){drawBackground();if(player){const shakeX=screenShake?(Math.random()-.5)*screenShake:0;ctx.save();ctx.translate(shakeX,0);drawArena();for(const p of projectiles){ctx.fillStyle=p.color;ctx.shadowColor=p.color;ctx.shadowBlur=p.skill?22:12;ctx.beginPath();ctx.arc(p.x-cam,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0}for(const p of particles){ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x-cam,p.y,p.r,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;drawFighter(player);drawFighter(enemy);ctx.restore()}}
+  function finish(){if(ended)return;ended=true;running=false;let won=enemy.hp<player.hp;const timeout=elapsed>=60&&player.hp!==enemy.hp;won=enemy.hp<=0||(timeout&&player.hp>enemy.hp);document.querySelector('#resultTitle').textContent=player.hp===enemy.hp?'引き分け！':won?'勝利！':'敗北…';document.querySelector('#resultText').textContent=player.hp===enemy.hp?'いい勝負！もう一度挑戦しよう。':won?'見事な勝利！職業を変えてもう一度挑戦してみよう。':'AIに負けてしまった…操作とスキルを工夫して再挑戦！';ui.result.classList.remove('hidden')}
+  function loop(now){if(!running)return;const dt=Math.min(.033,(now-last)/1000);last=now;update(dt);render();if(running)requestAnimationFrame(loop)}
+  render();
+})();
+</script>
+</body>
+</html>
