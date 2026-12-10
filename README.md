@@ -20,6 +20,9 @@ GitHub Pagesで公開するか、`index.html` をブラウザーで開いてく�
 2. `npm run dev` でCloudflare Workerを起動します（通常は `http://localhost:8787`）。
 3. ブラウザーで `index.html` を開き、オンライン対戦欄に `http://localhost:8787` を入力します。
 4. 1つ目の画面で「部屋を作る」を押し、表示された8文字のコードを2つ目の画面に入力して「参加する」を押します。
+5. 待機中にやめる場合は「接続を終了する」を押します。
+
+回帰テストは `node --test tests/game.test.cjs` で実行できます。
 
 ### Cloudflareへ公開する
 

@@ -45,6 +45,17 @@
         <button class="class-choice" data-class="sniper"><b>➶ 狙撃手</b><span>遠距離・高速弾</span></button>
       </div>
       <button class="primary" id="startBtn">AIと対戦する</button>
+      <div class="online-box">
+        <h2>オンライン対戦</h2>
+        <input class="server-url" id="serverUrl" type="url" placeholder="https://your-worker.workers.dev" aria-label="Cloudflare Worker URL">
+        <div class="online-actions">
+          <button class="secondary" id="createRoomBtn">部屋を作る</button>
+          <input class="room-code" id="roomCodeInput" maxlength="8" placeholder="部屋コード" aria-label="部屋コード">
+          <button class="secondary" id="joinRoomBtn">参加する</button>
+        </div>
+        <button class="secondary hidden" id="cancelOnlineBtn">接続を終了する</button>
+        <p class="online-status" id="onlineStatus" aria-live="polite"></p>
+      </div>
       <div class="controls-note"><b>操作方法</b><br>PC：A / D または ← / → で移動、W / ↑ / Space でジャンプ、J で攻撃、K でスキル<br>スマートフォン：画面下のバーチャルパッドで操作</div>
     </div>
   </section>
@@ -58,29 +69,132 @@
   const W=2000, FLOOR=500, GRAVITY=1650;
   const classes={knight:{name:'騎士',color:'#f06c78',hp:125,speed:265,damage:13,range:82,rate:.48,projectile:false,skill:'突進斬り'},mage:{name:'魔法使い',color:'#bb82ff',hp:95,speed:250,damage:12,range:390,rate:.72,projectile:true,skill:'魔法の爆発'},sniper:{name:'狙撃手',color:'#74d9f4',hp:100,speed:275,damage:16,range:540,rate:.86,projectile:true,skill:'貫通弾'}};
   const platforms=[{x:340,y:385,w:240,h:16},{x:720,y:315,w:220,h:16},{x:1080,y:385,w:240,h:16},{x:1480,y:320,w:230,h:16}];
-  let dpr=1,cw=0,ch=0,player=null,enemy=null,projectiles=[],particles=[],keys={},touch={},selected='knight',running=false,ended=false,elapsed=0,last=0,cam=0,screenShake=0;
-  const ui={start:document.querySelector('#startScreen'),result:document.querySelector('#resultScreen'),hint:document.querySelector('#hint'),time:document.querySelector('#time')};
+  let dpr=1,cw=0,ch=0,player=null,enemy=null,projectiles=[],particles=[],keys={},touch={},selected='knight',running=false,ended=false,elapsed=0,last=0,cam=0,screenShake=0,online=null,localInput=null,remoteInput=null;
+  const ui={start:document.querySelector('#startScreen'),result:document.querySelector('#resultScreen'),hint:document.querySelector('#hint'),time:document.querySelector('#time'),onlineStatus:document.querySelector('#onlineStatus')};
   function resize(){dpr=Math.min(devicePixelRatio||1,2);cw=innerWidth;ch=innerHeight;canvas.width=Math.round(cw*dpr);canvas.height=Math.round(ch*dpr);canvas.style.width=cw+'px';canvas.style.height=ch+'px';ctx.setTransform(dpr,0,0,dpr,0,0)}
   addEventListener('resize',resize);resize();
   document.querySelectorAll('.class-choice').forEach(b=>b.addEventListener('click',()=>{selected=b.dataset.class;document.querySelectorAll('.class-choice').forEach(x=>x.classList.toggle('selected',x===b))}));
   document.querySelector('#startBtn').addEventListener('click',()=>startGame());
-  document.querySelector('#rematchBtn').addEventListener('click',()=>startGame());
-  document.querySelector('#menuBtn').addEventListener('click',()=>{ui.result.classList.add('hidden');ui.start.classList.remove('hidden')});
-  function fighter(kind,x,face,ai=false){const c=classes[kind];return{kind,x,y:FLOOR-58,vx:0,vy:0,face,hp:c.hp,maxHp:c.hp,speed:c.speed,ground:true,attackCd:0,skillCd:0,invuln:0,ai,aiThink:0,aiMove:0,aiJump:0,anim:0}}
-  function startGame(){const others=Object.keys(classes).filter(k=>k!==selected);const aiKind=others[Math.floor(Math.random()*others.length)];player=fighter(selected,270,1);enemy=fighter(aiKind,1730,-1,true);projectiles=[];particles=[];elapsed=0;cam=0;ended=false;running=true;ui.start.classList.add('hidden');ui.result.classList.add('hidden');updateHud();last=performance.now();requestAnimationFrame(loop)}
-  function updateHud(){if(!player||!enemy)return;document.querySelector('#pName').textContent='PLAYER';document.querySelector('#eName').textContent='AI';document.querySelector('#pClass').textContent=classes[player.kind].name;document.querySelector('#eClass').textContent=classes[enemy.kind].name+'（AI）';document.querySelector('#pHp').style.width=Math.max(0,player.hp/player.maxHp*100)+'%';document.querySelector('#eHp').style.width=Math.max(0,enemy.hp/enemy.maxHp*100)+'%';document.querySelector('#pHpText').textContent=Math.ceil(player.hp);document.querySelector('#eHpText').textContent=Math.ceil(enemy.hp);ui.time.textContent=Math.max(0,Math.ceil(60-elapsed))}
+  document.querySelector('#createRoomBtn').addEventListener('click',()=>connectOnline(true));
+  document.querySelector('#joinRoomBtn').addEventListener('click',()=>connectOnline(false));
+  document.querySelector('#cancelOnlineBtn').addEventListener('click',()=>leaveOnline());
+  document.querySelector('#rematchBtn').addEventListener('click',()=>online?leaveOnline():startGame());
+  document.querySelector('#menuBtn').addEventListener('click',()=>{if(online)leaveOnline();ui.result.classList.add('hidden');ui.start.classList.remove('hidden')});
+  function setOnlineControls(connected){
+    document.querySelectorAll('.class-choice').forEach(b=>b.disabled=connected);
+    for(const id of ['startBtn','createRoomBtn','joinRoomBtn','serverUrl','roomCodeInput'])document.querySelector('#'+id).disabled=connected;
+    document.querySelector('#cancelOnlineBtn').classList.toggle('hidden',!connected);
+  }
+  function socketSend(message){if(!online||online.socket?.readyState!==WebSocket.OPEN)return false;online.socket.send(JSON.stringify(message));return true}
+  async function connectOnline(create){
+    if(online)return;
+    let base;
+    try{base=new URL(document.querySelector('#serverUrl').value.trim());if(!['http:','https:'].includes(base.protocol))throw new Error()}
+    catch{ui.onlineStatus.textContent='Cloudflare WorkerのURLを入力してください。';return}
+    let code=document.querySelector('#roomCodeInput').value.trim().toUpperCase();
+    if(!create&&!/^[A-Z2-9]{8}$/.test(code)){ui.onlineStatus.textContent='8文字の部屋コードを入力してください。';return}
+    const session={code,playerIndex:null,phase:'connecting',socket:null};
+    online=session;setOnlineControls(true);
+    try{
+      if(create){
+        ui.onlineStatus.textContent='対戦部屋を作成しています…';
+        const response=await fetch(base.origin+'/api/rooms',{method:'POST'});
+        if(!response.ok)throw new Error('部屋を作成できませんでした。');
+        const result=await response.json();
+        if(!/^[A-Z2-9]{8}$/.test(result.code))throw new Error('サーバーから不正な部屋コードを受信しました。');
+        code=result.code;
+      }
+      if(online!==session)return;
+      session.code=code;document.querySelector('#roomCodeInput').value=code;
+      ui.onlineStatus.textContent='部屋 '+code+' に接続しています…';
+      const socketUrl=new URL('/ws/'+code,base.origin);
+      socketUrl.protocol=base.protocol==='https:'?'wss:':'ws:';
+      const socket=new WebSocket(socketUrl);session.socket=socket;
+      socket.addEventListener('message',event=>{if(online===session)handleOnlineMessage(event.data)});
+      socket.addEventListener('error',()=>{if(online===session)ui.onlineStatus.textContent='接続に失敗しました。Worker URLと部屋コードを確認してください。'});
+      socket.addEventListener('close',()=>{
+        if(online!==session)return;
+        if(session.phase==='playing'||session.phase==='finishing')showDisconnectResult();
+        else if(session.phase!=='finished'){online=null;setOnlineControls(false);ui.onlineStatus.textContent='接続が切れました。Worker URLと部屋コードを確認してください。'}
+      });
+    }catch(error){
+      if(online!==session)return;
+      online=null;setOnlineControls(false);ui.onlineStatus.textContent='接続に失敗しました：'+error.message;
+    }
+  }
+  function handleOnlineMessage(raw){
+    let message;
+    try{message=JSON.parse(raw)}catch{ui.onlineStatus.textContent='サーバーから不正な応答を受信しました。';return}
+    if(message.type==='welcome'){
+      online.playerIndex=message.playerIndex;socketSend({type:'ready',kind:selected});
+    }else if(message.type==='lobby'){
+      ui.onlineStatus.textContent='部屋 '+online.code+'：'+message.players+'/2人接続、'+message.ready+'/2人準備完了';
+    }else if(message.type==='game_start'){
+      if(!Array.isArray(message.classes)||message.classes.length!==2||message.classes.some(kind=>!Object.hasOwn(classes,kind))){ui.onlineStatus.textContent='試合データが不正です。';return}
+      startOnlineGame(message.classes);
+    }else if(message.type==='input'&&online.phase==='playing'&&message.playerIndex!==online.playerIndex){
+      if(message.input.jump&&!remoteInput.jump)jump(enemy);
+      if(message.input.attack&&!remoteInput.attack)attack(enemy,player,false);
+      if(message.input.skill&&!remoteInput.skill)skill(enemy,player);
+      remoteInput=message.input;
+    }else if(message.type==='game_over'){
+      finish(message.winner);
+    }else if(message.type==='peer_left'){
+      if(online.phase==='playing'||online.phase==='finishing')showDisconnectResult();
+      else if(online.phase==='connecting')ui.onlineStatus.textContent='相手が退出しました。参加を待っています。';
+    }else if(message.type==='error'){
+      console.error('オンライン対戦エラー:',message.message);ui.onlineStatus.textContent=message.message||'オンライン対戦でエラーが発生しました。';
+    }
+  }
+  function leaveOnline(){
+    const session=online;online=null;session?.socket?.close();
+    running=false;ended=false;setOnlineControls(false);ui.onlineStatus.textContent='オンライン接続を終了しました。';
+    document.querySelector('#rematchBtn').textContent='もう一度対戦';document.querySelector('#menuBtn').textContent='職業を選び直す';
+    ui.result.classList.add('hidden');ui.start.classList.remove('hidden');
+  }
+  function showDisconnectResult(){
+    ended=true;running=false;online.phase='disconnected';
+    document.querySelector('#resultTitle').textContent='接続が切れました';
+    document.querySelector('#resultText').textContent='部屋を作り直して再戦できます。';
+    ui.result.classList.remove('hidden');
+  }
+  function fighter(kind,x,face,ai=false){const c=classes[kind];return{kind,x,y:FLOOR-58,vx:0,vy:0,face,hp:c.hp,maxHp:c.hp,speed:c.speed,ground:true,jumps:0,attackCd:0,skillCd:0,invuln:0,ai,aiThink:0,aiMove:0,aiJump:0,anim:0}}
+  function emptyInput(){return{left:false,right:false,jump:false,attack:false,skill:false}}
+  function prepareMatch(playerKind,enemyKind,playerIndex=0,ai=false){
+    player=fighter(playerKind,playerIndex===0?270:1730,playerIndex===0?1:-1);
+    enemy=fighter(enemyKind,playerIndex===0?1730:270,playerIndex===0?-1:1,ai);
+    keys={};touch={};localInput=emptyInput();remoteInput=emptyInput();projectiles=[];particles=[];elapsed=0;cam=0;ended=false;running=true;
+    ui.start.classList.add('hidden');ui.result.classList.add('hidden');updateHud();last=performance.now();requestAnimationFrame(loop);
+  }
+  function startGame(){if(online)return;const others=Object.keys(classes).filter(k=>k!==selected);prepareMatch(selected,others[Math.floor(Math.random()*others.length)],0,true)}
+  function startOnlineGame(kinds){
+    if(!online||online.playerIndex===null||online.phase!=='connecting')return;
+    online.phase='playing';document.querySelector('#rematchBtn').textContent='オンラインを終了';document.querySelector('#menuBtn').textContent='メニューに戻る';
+    prepareMatch(kinds[online.playerIndex],kinds[1-online.playerIndex],online.playerIndex,false);
+  }
+  function updateHud(){if(!player||!enemy)return;document.querySelector('#pName').textContent=online?'PLAYER '+(online.playerIndex+1):'PLAYER';document.querySelector('#eName').textContent=online?'PLAYER '+(2-online.playerIndex):'AI';document.querySelector('#pClass').textContent=classes[player.kind].name;document.querySelector('#eClass').textContent=classes[enemy.kind].name+(online?'（オンライン）':'（AI）');document.querySelector('#pHp').style.width=Math.max(0,player.hp/player.maxHp*100)+'%';document.querySelector('#eHp').style.width=Math.max(0,enemy.hp/enemy.maxHp*100)+'%';document.querySelector('#pHpText').textContent=Math.ceil(player.hp);document.querySelector('#eHpText').textContent=Math.ceil(enemy.hp);ui.time.textContent=Math.max(0,Math.ceil(60-elapsed))}
   function down(name){return !!(keys[name]||touch[name])}
-  addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['arrowleft','arrowright','arrowup',' ','arrowdown'].includes(k))e.preventDefault();keys[k]=true;if(k==='j'){touch.attack=true;if(running)attack(player,enemy,false)}if(k==='k'){touch.skill=true;if(running)skill(player,enemy)}});
-  addEventListener('keyup',e=>{const k=e.key.toLowerCase();keys[k]=false;if(k==='j')touch.attack=false;if(k==='k')touch.skill=false;if(k==='w'||k==='arrowup'||k===' ')jumpHeld=false});
-  function triggerAction(action){if(!running||!player||!enemy)return;if(action==='attack')attack(player,enemy,false);else if(action==='skill')skill(player,enemy);else if(action==='jump'&&!jumpHeld){jumpHeld=true;jump(player)}}
-  document.querySelectorAll('.ctrl').forEach(btn=>{const action=btn.dataset.input;const set=(v,e)=>{if(e)e.preventDefault();touch[action]=v;btn.classList.toggle('pressed',v);if(v&&['attack','skill','jump'].includes(action))triggerAction(action)};btn.addEventListener('pointerdown',e=>{btn.setPointerCapture(e.pointerId);set(true,e)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>btn.addEventListener(ev,e=>set(false,e)));btn.addEventListener('click',()=>{if(['attack','skill','jump'].includes(action))triggerAction(action)})});
+  addEventListener('keydown',e=>{if(!running)return;const k=e.key.toLowerCase();if(['arrowleft','arrowright','arrowup',' ','arrowdown'].includes(k))e.preventDefault();keys[k]=true;syncHumanInput()});
+  addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;if(running)syncHumanInput()});
+  addEventListener('blur',()=>{keys={};touch={};document.querySelectorAll('.ctrl').forEach(btn=>btn.classList.remove('pressed'));if(running)syncHumanInput()});
+  document.querySelectorAll('.ctrl').forEach(btn=>{const action=btn.dataset.input;const set=(v,e)=>{e.preventDefault();touch[action]=v;btn.classList.toggle('pressed',v);if(running)syncHumanInput()};btn.addEventListener('pointerdown',e=>{btn.setPointerCapture(e.pointerId);set(true,e)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>btn.addEventListener(ev,e=>set(false,e)))});
   function jump(f){if(f.jumps>=2)return;f.vy=-630;f.ground=false;f.jumps++;burst(f.x,f.y+58,8,f.jumps===2?'#b9a8ff':'#d7e8ff')}
   function updateFighter(f,dt){f.attackCd=Math.max(0,f.attackCd-dt);f.skillCd=Math.max(0,f.skillCd-dt);f.invuln=Math.max(0,f.invuln-dt);f.anim+=dt*9;f.vy+=GRAVITY*dt;f.x+=f.vx*dt;f.y+=f.vy*dt;f.x=Math.max(35,Math.min(W-35,f.x));
     let landed=false;const oldBottom=f.y+58; if(f.vy>=0&&oldBottom>=FLOOR&&oldBottom-f.vy*dt<=FLOOR){f.y=FLOOR-58;f.vy=0;f.ground=true;f.jumps=0;landed=true}
     for(const p of platforms){const bottom=f.y+58;if(f.vy>=0&&bottom>=p.y&&bottom-f.vy*dt<=p.y&&f.x>p.x-24&&f.x<p.x+p.w+24){f.y=p.y-58;f.vy=0;f.ground=true;f.jumps=0;landed=true}}
     if(!landed&&f.y+58<FLOOR)f.ground=false;if(f.y>ch+300){f.y=FLOOR-58;f.vy=0;f.hp-=8}
   }
-  function human(dt){player.vx=0;if(down('a')||down('arrowleft')||down('left'))player.vx=-player.speed;if(down('d')||down('arrowright')||down('right'))player.vx=player.speed;if(player.vx)player.face=Math.sign(player.vx);if((down('w')||down('arrowup')||down(' ')||down('jump'))&&player.ground)jump(player);if(down('attack'))attack(player,enemy,false);if(down('skill'))skill(player,enemy)}
+  function readHumanInput(){return{left:down('a')||down('arrowleft')||down('left'),right:down('d')||down('arrowright')||down('right'),jump:down('w')||down('arrowup')||down(' ')||down('jump'),attack:down('j')||down('attack'),skill:down('k')||down('skill')}}
+  function syncHumanInput(){
+    const input=readHumanInput();
+    if(input.jump&&!localInput.jump)jump(player);
+    if(input.attack&&!localInput.attack)attack(player,enemy,false);
+    if(input.skill&&!localInput.skill)skill(player,enemy);
+    if(JSON.stringify(input)!==JSON.stringify(localInput)&&online?.phase==='playing')socketSend({type:'input',input});
+    localInput=input;
+  }
+  function applyInput(f,target,input){f.vx=0;if(input.left)f.vx=-f.speed;if(input.right)f.vx=f.speed;if(f.vx)f.face=Math.sign(f.vx);else f.face=Math.sign(target.x-f.x)||f.face;if(input.attack)attack(f,target,false);if(input.skill)skill(f,target)}
+  function human(dt){applyInput(player,enemy,localInput)}
   function ai(dt){enemy.aiThink-=dt;const dist=player.x-enemy.x,abs=Math.abs(dist),c=classes[enemy.kind];enemy.face=Math.sign(dist)||enemy.face;if(enemy.aiThink<=0){enemy.aiThink=.12+Math.random()*.16;enemy.aiMove=abs>c.range*.72?Math.sign(dist):abs<c.range*.4?-Math.sign(dist):0;if(Math.random()<.14&&enemy.ground&&Math.abs(player.y-enemy.y)>55)enemy.aiJump=.18}
     enemy.vx=enemy.aiMove*enemy.speed*.78;if(enemy.aiJump>0){enemy.aiJump-=dt;if(enemy.ground)jump(enemy)}if(player.y<enemy.y-55&&enemy.ground&&Math.random()<dt*.75)jump(enemy);if(abs<c.range*1.12&&Math.abs(player.y-enemy.y)<150)attack(enemy,player,true);if(abs<390&&enemy.skillCd<=0&&Math.random()<dt*.7)skill(enemy,player)
   }
@@ -100,14 +214,19 @@
     ctx.restore()}
   function render(){drawBackground();if(player){const shakeX=screenShake?(Math.random()-.5)*screenShake:0;ctx.save();ctx.translate(shakeX,0);drawArena();for(const p of projectiles){ctx.fillStyle=p.color;ctx.shadowColor=p.color;ctx.shadowBlur=p.skill?22:12;ctx.beginPath();ctx.arc(p.x-cam,p.y,p.r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0}for(const p of particles){ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x-cam,p.y,p.r,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;drawFighter(player);drawFighter(enemy);ctx.restore()}}
   function finish(serverWinner=undefined){
-    if(ended)return;ended=true;running=false;
+    if(ended)return;
     let winner=serverWinner;
     if(winner===undefined){
       if(player.hp>enemy.hp)winner=online?online.playerIndex:0;
       else if(enemy.hp>player.hp)winner=online?1-online.playerIndex:1;
       else winner=null;
-      if(online?.phase==='playing')socketSend({type:'finish',winner});
+      if(online?.phase==='playing'){
+        running=false;online.phase='finishing';
+        if(!socketSend({type:'finish',winner}))showDisconnectResult();
+        return;
+      }
     }
+    ended=true;running=false;
     const draw=winner===null,won=online?winner===online.playerIndex:winner===0;
     document.querySelector('#resultTitle').textContent=draw?'引き分け！':won?'勝利！':'敗北…';
     document.querySelector('#resultText').textContent=online?(draw?'いい勝負でした。オンライン対戦を終了できます。':won?'相手より先に勝利しました。':'相手の勝利です。'):draw?'いい勝負！もう一度挑戦しよう。':won?'見事な勝利！職業を変えてもう一度挑戦してみよう。':'AIに負けてしまった…操作とスキルを工夫して再挑戦！';
