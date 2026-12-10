@@ -47,7 +47,6 @@
       <button class="primary" id="startBtn">AIと対戦する</button>
       <div class="online-box">
         <h2>オンライン対戦</h2>
-        <input class="server-url" id="serverUrl" type="url" placeholder="https://your-worker.workers.dev" aria-label="Cloudflare Worker URL">
         <div class="online-actions">
           <button class="secondary" id="createRoomBtn">部屋を作る</button>
           <input class="room-code" id="roomCodeInput" maxlength="8" placeholder="部屋コード" aria-label="部屋コード">
@@ -67,6 +66,8 @@
 (()=>{
   const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d');
   const W=2000, FLOOR=500, GRAVITY=1650;
+  const serverUrl=location.protocol==='file:'||['localhost','127.0.0.1','[::1]'].includes(location.hostname)
+    ? 'http://localhost:8787' : 'https://skybound-duel-online.pitagoramin-shizuoka.workers.dev';
   const classes={knight:{name:'騎士',color:'#f06c78',hp:125,speed:265,damage:13,range:82,rate:.48,projectile:false,skill:'突進斬り'},mage:{name:'魔法使い',color:'#bb82ff',hp:95,speed:250,damage:12,range:390,rate:.72,projectile:true,skill:'魔法の爆発'},sniper:{name:'狙撃手',color:'#74d9f4',hp:100,speed:275,damage:16,range:540,rate:.86,projectile:true,skill:'貫通弾'}};
   const platforms=[{x:340,y:385,w:240,h:16},{x:720,y:315,w:220,h:16},{x:1080,y:385,w:240,h:16},{x:1480,y:320,w:230,h:16}];
   let dpr=1,cw=0,ch=0,player=null,enemy=null,projectiles=[],particles=[],keys={},touch={},selected='knight',running=false,ended=false,elapsed=0,last=0,cam=0,screenShake=0,online=null,localInput=null,remoteInput=null;
@@ -82,15 +83,13 @@
   document.querySelector('#menuBtn').addEventListener('click',()=>{if(online)leaveOnline();ui.result.classList.add('hidden');ui.start.classList.remove('hidden')});
   function setOnlineControls(connected){
     document.querySelectorAll('.class-choice').forEach(b=>b.disabled=connected);
-    for(const id of ['startBtn','createRoomBtn','joinRoomBtn','serverUrl','roomCodeInput'])document.querySelector('#'+id).disabled=connected;
+    for(const id of ['startBtn','createRoomBtn','joinRoomBtn','roomCodeInput'])document.querySelector('#'+id).disabled=connected;
     document.querySelector('#cancelOnlineBtn').classList.toggle('hidden',!connected);
   }
   function socketSend(message){if(!online||online.socket?.readyState!==WebSocket.OPEN)return false;online.socket.send(JSON.stringify(message));return true}
   async function connectOnline(create){
     if(online)return;
-    let base;
-    try{base=new URL(document.querySelector('#serverUrl').value.trim());if(!['http:','https:'].includes(base.protocol))throw new Error()}
-    catch{ui.onlineStatus.textContent='Cloudflare WorkerのURLを入力してください。';return}
+    const base=new URL(serverUrl);
     let code=document.querySelector('#roomCodeInput').value.trim().toUpperCase();
     if(!create&&!/^[A-Z2-9]{8}$/.test(code)){ui.onlineStatus.textContent='8文字の部屋コードを入力してください。';return}
     const session={code,playerIndex:null,phase:'connecting',socket:null};
@@ -111,11 +110,11 @@
       socketUrl.protocol=base.protocol==='https:'?'wss:':'ws:';
       const socket=new WebSocket(socketUrl);session.socket=socket;
       socket.addEventListener('message',event=>{if(online===session)handleOnlineMessage(event.data)});
-      socket.addEventListener('error',()=>{if(online===session)ui.onlineStatus.textContent='接続に失敗しました。Worker URLと部屋コードを確認してください。'});
+      socket.addEventListener('error',()=>{if(online===session)ui.onlineStatus.textContent='接続に失敗しました。部屋コードと通信環境を確認してください。'});
       socket.addEventListener('close',()=>{
         if(online!==session)return;
         if(session.phase==='playing'||session.phase==='finishing')showDisconnectResult();
-        else if(session.phase!=='finished'){online=null;setOnlineControls(false);ui.onlineStatus.textContent='接続が切れました。Worker URLと部屋コードを確認してください。'}
+        else if(session.phase!=='finished'){online=null;setOnlineControls(false);ui.onlineStatus.textContent='接続が切れました。部屋コードと通信環境を確認してください。'}
       });
     }catch(error){
       if(online!==session)return;
